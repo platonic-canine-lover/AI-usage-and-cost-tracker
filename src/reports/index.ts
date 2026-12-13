@@ -71,10 +71,19 @@ export interface SeatRow {
  * attribution coverage. Seat costs are estimates from the seats table, not
  * invoice figures: `full_month` charges every seat active at any point in the
  * month its full monthly price; `prorated` scales by active days.
+ *
+ * The window is `months` whole months back from the month containing `asOf`
+ * (default: now), up to and including that month. Passing `asOf` makes the
+ * result independent of the date the report is run.
  */
-export async function seatUseReport(db: Queryable, opts: { teamId?: string; months?: number } = {}): Promise<SeatRow[]> {
+export async function seatUseReport(
+  db: Queryable,
+  opts: { teamId?: string; months?: number; asOf?: Date } = {},
+): Promise<SeatRow[]> {
   const teamId = opts.teamId ? assertUuid(opts.teamId) : null;
   const months = assertWindow(opts.months ?? 6, "months", 120);
+  if (opts.asOf !== undefined && Number.isNaN(opts.asOf.getTime())) throw new Error("asOf must be a valid date");
+  const asOf = opts.asOf?.toISOString() ?? null;
   const res = await db.query<SeatRow>(
     `select s.team_id, t.name as team_name, s.provider::text, s.month_start::text,
             s.paid_seats, s.active_users, s.active_seat_holders, s.idle_seats, s.active_users_without_seat, s.over_subscribed,
@@ -83,9 +92,10 @@ export async function seatUseReport(db: Queryable, opts: { teamId?: string; mont
        from seat_use s
        join teams t on t.id = s.team_id
       where ($1::uuid is null or s.team_id = $1)
-        and s.month_start >= (date_trunc('month', now() at time zone 'UTC') - make_interval(months => $2))::date
+        and s.month_start >= (date_trunc('month', coalesce($3::timestamptz, now()) at time zone 'UTC') - make_interval(months => $2))::date
+        and s.month_start <= date_trunc('month', coalesce($3::timestamptz, now()) at time zone 'UTC')::date
       order by s.month_start desc, t.name, s.provider`,
-    [teamId, months],
+    [teamId, months, asOf],
   );
   return res.rows;
 }

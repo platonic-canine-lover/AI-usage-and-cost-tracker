@@ -18,6 +18,10 @@ import { asServiceRole, asUser, createTeam, freshDatabase, newUserId } from "./h
 const fixtures = path.resolve(import.meta.dirname, "../fixtures");
 const load = async (name: string): Promise<unknown> => JSON.parse(await readFile(path.join(fixtures, name), "utf8"));
 
+// Seat-report windows count back from a month. Pin it to the fixtures' latest
+// month so these tests do not start failing as the calendar moves on.
+const AS_OF = new Date("2026-10-31T12:00:00Z");
+
 let db: pg.Client;
 const owner = newUserId();
 const outsider = newUserId();
@@ -153,7 +157,7 @@ describe("weekly budget report", () => {
 
 describe("seat-use report", () => {
   it("compares paid seats with people who actually generated usage", async () => {
-    const rows = await seatUseReport(db, { teamId: team, months: 1 });
+    const rows = await seatUseReport(db, { teamId: team, months: 1, asOf: AS_OF });
     const anthropicOct = rows.find((r) => r.provider === "anthropic" && r.month_start === "2026-10-01");
     // alice and bob hold seats and used Anthropic; the third seat's holder did not
     expect(anthropicOct).toMatchObject({
@@ -172,7 +176,7 @@ describe("seat-use report", () => {
   });
 
   it("reports attribution coverage and unattributed spend instead of hiding unmapped users", async () => {
-    const rows = await seatUseReport(db, { teamId: team, months: 14 });
+    const rows = await seatUseReport(db, { teamId: team, months: 14, asOf: AS_OF });
     const openaiOct = rows.find((r) => r.provider === "openai" && r.month_start === "2025-10-01");
     // key_dave was unmapped: his $1.05 (90k*$5 + 30k*$20)/1M is counted in usage cost but not attributed.
     // The one OpenAI seat is alice's, but the usage was carol's: alice's seat is idle and carol has none.
@@ -204,7 +208,7 @@ describe("seat-use report", () => {
     const pricing = await loadPricing(path.join(fixtures, "pricing.test.json"));
     const openai = priceRecords(pricing, parseOpenAiUsage(await load("openai-completions-usage.json"))).priced;
     await upsertUsage(db, team, openai, { ...principals, key_dave: newUserId() });
-    const rows = await seatUseReport(db, { teamId: team, months: 14 });
+    const rows = await seatUseReport(db, { teamId: team, months: 14, asOf: AS_OF });
     const openaiOct = rows.find((r) => r.provider === "openai" && r.month_start === "2025-10-01");
     expect(openaiOct).toMatchObject({ paid_seats: 1, active_users: 2, idle_seats: 1, active_users_without_seat: 2, over_subscribed: true });
     expect(Number(openaiOct!.attribution_coverage)).toBe(1);
@@ -225,7 +229,7 @@ describe("seat-use report", () => {
          values ($1, $2, 'anthropic', 'm', 'idle-check-1', 1000, '2026-09-10'), ($1, $3, 'anthropic', 'm', 'idle-check-2', 1000, '2026-09-11')`,
       [t, user1, user2],
     );
-    const rows = await seatUseReport(db, { teamId: t, months: 3 });
+    const rows = await seatUseReport(db, { teamId: t, months: 3, asOf: AS_OF });
     const sep = rows.find((r) => r.month_start === "2026-09-01");
     expect(sep).toMatchObject({
       paid_seats: 2,
@@ -269,11 +273,19 @@ describe("seat-use report", () => {
       "insert into seats (team_id, user_id, provider, monthly_cost_micro_usd, active_from) values ($1, $2, 'anthropic', $3, '2026-10-22')",
       [team, newUserId(), 31 * MICRO],
     );
-    const rows = await seatUseReport(db, { teamId: team, months: 1 });
+    const rows = await seatUseReport(db, { teamId: team, months: 1, asOf: AS_OF });
     const oct = rows.find((r) => r.provider === "anthropic" && r.month_start === "2026-10-01");
     expect(oct!.paid_seats).toBe(4);
     expect(oct!.seat_cost_full_month_micro_usd).toBe(String(91 * MICRO));
     expect(oct!.seat_cost_prorated_micro_usd).toBe(String(70 * MICRO));
+  });
+  it("counts the window back from asOf and stops at asOf's month", async () => {
+    // From September 2026, 11 months back is October 2025 (included); 10 months back is November 2025. October 2026 is after asOf.
+    const rows = await seatUseReport(db, { teamId: team, months: 11, asOf: new Date("2026-09-15T00:00:00Z") });
+    expect(rows.some((r) => r.provider === "openai" && r.month_start === "2025-10-01")).toBe(true);
+    expect(rows.some((r) => r.month_start > "2026-09-01")).toBe(false);
+    const shorter = await seatUseReport(db, { teamId: team, months: 10, asOf: new Date("2026-09-15T00:00:00Z") });
+    expect(shorter.some((r) => r.month_start === "2025-10-01")).toBe(false);
   });
 });
 
