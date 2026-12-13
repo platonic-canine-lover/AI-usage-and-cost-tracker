@@ -51,10 +51,8 @@ nothing; team A's import still succeeds afterwards.
 **Fix.** Remove csv-parse; upgrade zod to 4 and run the full suite (unit and
 DB). Confirm with `pnpm audit --prod`, which should then report nothing.
 
-Separately, `pnpm audit` without `--prod` reports three critical advisories
-from vitest 2 and its bundled vite. They are dev-only and exploitable only
-while a vitest UI or dev server is running, but they are the first thing
-anyone running `pnpm audit` sees. Upgrading vitest clears them.
+The dev-only vitest 2 and vite advisories once listed here were cleared on
+13 December 2026 by upgrading to vitest 4.1.12 and vite 6.4.6.
 
 ## 3. Dev-only minimatch advisory through eslint 9
 
@@ -69,8 +67,14 @@ or hung lint run, not anything in the shipped code. Found by the monthly
 health check of 3 November 2026. The vitest upgrade in item 2 does not
 clear it.
 
+The health check of 12 December 2026 found a second moderate advisory
+(GHSA-c859-jr93-m5j4, `minimatch.escape()` output, fixed in >= 11.0.8), and
+`pnpm audit` now reports both through `typescript-eslint` >
+`@typescript-eslint/typescript-estree` as well as through eslint.
+
 **Fix.** Upgrade eslint to 10 (a major version; check `eslint.config.*` and
-`typescript-eslint` compatibility), then confirm `pnpm lint` passes and
+`typescript-eslint` compatibility) and `typescript-eslint` to a release
+whose minimatch is >= 11.0.8, then confirm `pnpm lint` passes and
 `pnpm audit` no longer lists minimatch.
 
 ## 4. An admin can demote or remove the team's owner
