@@ -107,3 +107,18 @@ features. That is the plan.
 | --- | --- |
 | Two seat-report DB tests failed from 1 December with no code change. `seatUseReport` counted its window back from `now()`, so October 2026 fell out of a one-month window; three more tests would have followed in January. | `seatUseReport` takes an optional `asOf`; the window runs from `months` back to asOf's month inclusive. The tests pin asOf to 31 October 2026 and a new test checks both ends of the window. |
 | Dev-only advisories: cross-spawn 7.0.6 through eslint (one critical, two high, Windows-only), and vitest 2 with vite 5 (three critical plus @vitest/mocker and vite/launch-editor advisories). | cross-spawn 7.1.2 (lockfile only); vitest 4.1.12 with vite 6.4.6 as a direct dev dependency, the lowest releases that clear them and keep Node 20 support. No test changes needed. |
+
+## zod 4 upgrade (21 December 2026)
+
+Asked for after the December health check: fix the high-rated items.
+
+| Finding | Change |
+| --- | --- |
+| Runtime high advisory: zod 3.25.76 can exhaust memory while validating oversized constrained collections (GHSA-mrhx-c7xc-m3w5), fixed only in zod >= 4.6.6. The importers validate provider exports with zod, so a hostile or corrupt export file was the exposure. | zod 4.6.7. Single-argument `z.record(X)` became `z.record(z.string(), X)`. |
+| zod 4 makes `z.record(enum, X)` require every enum key, so `fx_usd_per` would have demanded USD, GBP and EUR. | `z.partialRecord`, which keeps the old "only the currencies you use" rule. The existing GBP-only test covers it. |
+| zod 4's `.default({})` no longer runs inner defaults, so an Anthropic result without `cache_creation` would have produced `undefined` cache-write tokens instead of 0. | `.prefault({})`. A new test fails on `.default` and passes on `.prefault`. |
+| zod 4's `uuid()` only accepts RFC variant ids, so a principal map value like `00000000-0000-0000-0000-000000000001`, which Postgres accepts and zod 3 allowed, would have been refused. | `z.guid()`, zod 4's equivalent of the old check. |
+
+Typecheck, lint, 56 unit and 50 DB tests pass on a fresh database; the
+example pricing and alternatives files still load. `pnpm audit --prod` now
+lists only csv-parse (todo.md item 2).
