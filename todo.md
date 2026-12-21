@@ -35,24 +35,21 @@ provider organisation or workspace id to `stableId`. Tests: a team-B user
 inserting team A's `external_id` succeeds as a separate row and learns
 nothing; team A's import still succeeds afterwards.
 
-## 2. Runtime dependency advisories
+## 2. Runtime dependency advisory: csv-parse
 
-**Severity:** medium (zod), low (csv-parse). **Where:** `package.json`.
+**Severity:** low (moderate advisory). **Where:** `package.json`.
 
-- **zod 3.25.76**: high advisory, memory exhaustion while validating
-  oversized constrained collections. The importers validate provider
-  exports with zod, so a hostile or corrupt export file is the exposure.
-  Fixed only in zod 4 (>= 4.6.6), which is a major upgrade with API changes
-  to check across `src/importers/*.ts`, `src/pricing.ts` and
-  `src/alternatives.ts`.
 - **csv-parse 5.6.0**: moderate advisory (prototype replacement). Nothing in
   the repository imports it. Remove it from `dependencies`.
 
-**Fix.** Remove csv-parse; upgrade zod to 4 and run the full suite (unit and
-DB). Confirm with `pnpm audit --prod`, which should then report nothing.
+**Fix.** Remove csv-parse. Confirm with `pnpm audit --prod`, which should
+then report nothing.
 
-The dev-only vitest 2 and vite advisories once listed here were cleared on
-13 December 2026 by upgrading to vitest 4.1.12 and vite 6.4.6.
+The high zod advisory once listed here (memory exhaustion while validating
+oversized constrained collections) was cleared on 21 December 2026 by
+upgrading to zod 4.6.7; see `docs/review-log.md`. The dev-only vitest 2 and
+vite advisories were cleared on 13 December 2026 by upgrading to vitest
+4.1.12 and vite 6.4.6.
 
 ## 3. Dev-only minimatch advisory through eslint 9
 

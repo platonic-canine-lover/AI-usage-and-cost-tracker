@@ -51,7 +51,7 @@ const LocalModel = z.object({
   /** Runtime overhead beyond weights and KV cache (compute buffers, Metal/CUDA allocations). */
   runtime_overhead_gb: Sourced.optional(),
   licence: z.string().optional(),
-  benchmarks: z.record(BenchmarkScore).default({}),
+  benchmarks: z.record(z.string(), BenchmarkScore).default({}),
 });
 export type LocalModel = z.infer<typeof LocalModel>;
 
@@ -93,7 +93,7 @@ const HumanSchema = z
     hourly_usd: z.number().nonnegative().optional(),
     rates: z.array(HumanRate).default([]),
     /** USD per unit of each non-USD currency used in `rates`. Required for any such currency. Sourced, because it moves. */
-    fx_usd_per: z.record(Currency, Sourced).default({}),
+    fx_usd_per: z.partialRecord(Currency, Sourced).default({}),
     /** Minutes a person spends per task when no task_outcomes are recorded for the model: a fallback assumption, labelled as such. */
     default_review_minutes_per_task: z.number().nonnegative().optional(),
   })
@@ -127,7 +127,7 @@ export const AlternativesFile = z.object({
   local_models: z.array(LocalModel).min(1),
   machines: z.array(Machine).min(1),
   /** Published scores for the cloud models you use, keyed "provider/model-prefix", so the report can show parity. */
-  cloud_benchmarks: z.record(z.record(BenchmarkScore)).default({}),
+  cloud_benchmarks: z.record(z.string(), z.record(z.string(), BenchmarkScore)).default({}),
 });
 export type AlternativesFile = z.infer<typeof AlternativesFile>;
 

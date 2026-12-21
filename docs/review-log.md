@@ -114,3 +114,18 @@ features. That is the plan.
 | --- | --- |
 | Dev-only moderate advisory: semver 7.8.5 (through `typescript-eslint` > `@typescript-eslint/typescript-estree`) has a ReDoS in range parsing (GHSA-rfgr-cjwv-66j6), fixed in 7.8.6. | semver 7.8.6, inside typescript-estree's `^7.7.3` range, so only the lockfile changes. Typecheck, lint, 55 unit and 50 DB tests pass. |
 | The minimatch advisory in todo.md item 3 no longer flags eslint's minimatch 3.1.5 (affected range now starts at 7.0.0). | todo.md updated; still open through `typescript-eslint`. |
+
+## zod 4 upgrade (21 December 2026)
+
+Asked for after the December health check: fix the high-rated items.
+
+| Finding | Change |
+| --- | --- |
+| Runtime high advisory: zod 3.25.76 can exhaust memory while validating oversized constrained collections (GHSA-mrhx-c7xc-m3w5), fixed only in zod >= 4.6.6. The importers validate provider exports with zod, so a hostile or corrupt export file was the exposure. | zod 4.6.7. Single-argument `z.record(X)` became `z.record(z.string(), X)`. |
+| zod 4 makes `z.record(enum, X)` require every enum key, so `fx_usd_per` would have demanded USD, GBP and EUR. | `z.partialRecord`, which keeps the old "only the currencies you use" rule. The existing GBP-only test covers it. |
+| zod 4's `.default({})` no longer runs inner defaults, so an Anthropic result without `cache_creation` would have produced `undefined` cache-write tokens instead of 0. | `.prefault({})`. A new test fails on `.default` and passes on `.prefault`. |
+| zod 4's `uuid()` only accepts RFC variant ids, so a principal map value like `00000000-0000-0000-0000-000000000001`, which Postgres accepts and zod 3 allowed, would have been refused. | `z.guid()`, zod 4's equivalent of the old check. |
+
+Typecheck, lint, 56 unit and 50 DB tests pass on a fresh database; the
+example pricing and alternatives files still load. `pnpm audit --prod` now
+lists only csv-parse (todo.md item 2).
