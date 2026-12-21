@@ -58,6 +58,15 @@ describe("Anthropic usage report parser", () => {
     expect(r!.tokens).toEqual({ uncachedInput: 1, cacheWrite: 2, cacheWriteExtended: 3, cacheRead: 4, output: 5 });
   });
 
+  it("treats a missing cache_creation as zero cache writes, not undefined", () => {
+    // zod 4's .default() skips the inner defaults; the schema uses .prefault() so they still apply.
+    const [r] = parseAnthropicUsage({
+      data: [{ starting_at: "2026-10-05T00:00:00Z", ending_at: "2026-10-06T00:00:00Z", results: [{ model: "m", uncached_input_tokens: 1, output_tokens: 5 }] }],
+      has_more: false,
+    });
+    expect(r!.tokens).toEqual({ uncachedInput: 1, cacheWrite: 0, cacheWriteExtended: 0, cacheRead: 0, output: 5 });
+  });
+
   it("produces stable external ids so re-imports are idempotent", async () => {
     const a = parseAnthropicUsage(await load("anthropic-usage-report.json"));
     const b = parseAnthropicUsage(await load("anthropic-usage-report.json"));

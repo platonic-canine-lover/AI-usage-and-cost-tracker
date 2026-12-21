@@ -42,7 +42,7 @@ const Result = z.object({
       ephemeral_1h_input_tokens: z.number().int().nonnegative().default(0),
       ephemeral_5m_input_tokens: z.number().int().nonnegative().default(0),
     })
-    .default({}),
+    .prefault({}),
   output_tokens: z.number().int().nonnegative().default(0),
 });
 

@@ -31,7 +31,7 @@ import { assertUuid, assertWindow, renderSeats, renderWeekly, seatUseReport, wee
 import { localAlternativeReport, monthlyVolumes, renderLocal, taskCountsByMonth, taskQuality, workloadAttestations } from "./reports/local.js";
 import type { Provider } from "./types.js";
 
-const PrincipalMapSchema = z.record(z.string().min(1), z.string().uuid());
+const PrincipalMapSchema = z.record(z.string().min(1), z.guid());
 
 async function withDb<T>(fn: (db: pg.Client) => Promise<T>): Promise<T> {
   const url = process.env.DATABASE_URL;

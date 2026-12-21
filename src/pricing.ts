@@ -87,7 +87,7 @@ const ModelPrice = Rates.extend({
   /** Rates for prompts at or above `from_tokens`; the base rates apply below it. */
   long_context: Rates.extend({ from_tokens: z.number().int().positive() }).optional(),
   /** Multiplier on the whole line per provider service tier. "standard" and "default" are 1 unless listed. */
-  service_tiers: z.record(Multiplier).optional(),
+  service_tiers: z.record(z.string(), Multiplier).optional(),
 });
 export type ModelPrice = z.infer<typeof ModelPrice>;
 
@@ -102,8 +102,8 @@ const RATE_KEY: Record<TokenCategory, keyof Rates> = {
 const PricingFile = z.object({
   version: z.string().min(1).optional(),
   as_of: z.string().optional(),
-  anthropic: z.record(ModelPrice).default({}),
-  openai: z.record(ModelPrice).default({}),
+  anthropic: z.record(z.string(), ModelPrice).default({}),
+  openai: z.record(z.string(), ModelPrice).default({}),
 });
 
 export interface PricingTable extends z.infer<typeof PricingFile> {
