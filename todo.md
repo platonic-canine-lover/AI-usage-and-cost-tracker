@@ -72,6 +72,11 @@ The health check of 12 December 2026 found a second moderate advisory
 `pnpm audit` now reports both through `typescript-eslint` >
 `@typescript-eslint/typescript-estree` as well as through eslint.
 
+The health check of 21 December 2026 found the first advisory's affected
+range narrowed to minimatch >= 7.0.0, so eslint's minimatch 3.1.5 is no
+longer flagged; both advisories now reach the repository only through
+`typescript-eslint` (minimatch 10.2.6). Severity unchanged.
+
 **Fix.** Upgrade eslint to 10 (a major version; check `eslint.config.*` and
 `typescript-eslint` compatibility) and `typescript-eslint` to a release
 whose minimatch is >= 11.0.8, then confirm `pnpm lint` passes and

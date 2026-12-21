@@ -107,3 +107,10 @@ features. That is the plan.
 | --- | --- |
 | Two seat-report DB tests failed from 1 December with no code change. `seatUseReport` counted its window back from `now()`, so October 2026 fell out of a one-month window; three more tests would have followed in January. | `seatUseReport` takes an optional `asOf`; the window runs from `months` back to asOf's month inclusive. The tests pin asOf to 31 October 2026 and a new test checks both ends of the window. |
 | Dev-only advisories: cross-spawn 7.0.6 through eslint (one critical, two high, Windows-only), and vitest 2 with vite 5 (three critical plus @vitest/mocker and vite/launch-editor advisories). | cross-spawn 7.1.2 (lockfile only); vitest 4.1.12 with vite 6.4.6 as a direct dev dependency, the lowest releases that clear them and keep Node 20 support. No test changes needed. |
+
+## Monthly health check (21 December 2026)
+
+| Finding | Change |
+| --- | --- |
+| Dev-only moderate advisory: semver 7.8.5 (through `typescript-eslint` > `@typescript-eslint/typescript-estree`) has a ReDoS in range parsing (GHSA-rfgr-cjwv-66j6), fixed in 7.8.6. | semver 7.8.6, inside typescript-estree's `^7.7.3` range, so only the lockfile changes. Typecheck, lint, 55 unit and 50 DB tests pass. |
+| The minimatch advisory in todo.md item 3 no longer flags eslint's minimatch 3.1.5 (affected range now starts at 7.0.0). | todo.md updated; still open through `typescript-eslint`. |
