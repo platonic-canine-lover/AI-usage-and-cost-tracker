@@ -79,25 +79,11 @@ longer flagged; both advisories now reach the repository only through
 whose minimatch is >= 11.0.8, then confirm `pnpm lint` passes and
 `pnpm audit` no longer lists minimatch.
 
-## 4. An admin can demote or remove the team's owner
+## 4. Fixed: an admin could demote or remove the team's owner
 
-**Severity:** medium. **Where:** `supabase/migrations/20261016000200_row_level_security.sql`,
-`is_team_admin` and the `team_members_update` and `team_members_delete`
-policies.
-
-**Problem.** `is_team_admin` is true for both `owner` and `admin`, and the
-membership policies check nothing else. So an admin can set the owner's role
-to `member`, delete the owner's membership, or make themselves `owner`. The
-same policies let the last owner leave or be removed, which leaves a team
-that nobody owns. The `owner` role therefore carries no protection that
-`admin` lacks. Not reproduced in a test: it follows from the policy text.
-
-**Fix.** New migration. Only an owner may insert, update or delete a
-membership row whose role is `owner` (old or new value), and an admin may
-not set any role to `owner`. Add a trigger that refuses to remove or demote
-a team's last owner. Tests in `test/db/rls.cross-user.test.ts`: an admin's
-update and delete against the owner affect zero rows; an admin cannot
-promote themselves; the last owner cannot leave.
+Fixed on 21 December 2026 by migration `20261016001000_owner_protection.sql`;
+see `docs/review-log.md`. The number is kept so references to items 5 and 6
+stay valid.
 
 ## 5. A member can record a task outcome under a team-mate's user id
 
