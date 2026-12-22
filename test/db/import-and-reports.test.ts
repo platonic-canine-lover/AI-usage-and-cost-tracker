@@ -5,7 +5,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type pg from "pg";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseAnthropicUsage } from "../../src/importers/anthropic.js";
 import { CrossTeamConflictError, UnknownTeamError, upsertUsage } from "../../src/importers/index.js";
@@ -13,7 +13,7 @@ import { parseOpenAiUsage } from "../../src/importers/openai.js";
 import { loadPricing, MICRO, priceRecords } from "../../src/pricing.js";
 import { seatUseReport, weeklyBudgetReport } from "../../src/reports/index.js";
 import type { PrincipalMap } from "../../src/types.js";
-import { asServiceRole, asUser, createTeam, freshDatabase, newUserId } from "./harness.js";
+import { asServiceRole, asUser, connectionString, createTeam, freshDatabase, newUserId } from "./harness.js";
 
 const fixtures = path.resolve(import.meta.dirname, "../fixtures");
 const load = async (name: string): Promise<unknown> => JSON.parse(await readFile(path.join(fixtures, name), "utf8"));
@@ -78,18 +78,93 @@ describe("import ownership and provenance", () => {
     expect(owners.rows.map((r) => r.team_id)).toEqual([team]);
   });
 
-  it("the row-level guard holds even if the pre-check is bypassed", async () => {
-    // Simulate a concurrent import racing past the SELECT: an UPSERT from the other team must affect zero rows.
-    const row = await db.query<{ external_id: string }>("select external_id from usage_events where provider = 'anthropic' limit 1");
-    const res = await db.query(
-      `insert into usage_events (team_id, provider, model, external_id, cost_micro_usd, occurred_at)
-       values ($1, 'anthropic', 'x', $2, 1, now())
-       on conflict (provider, external_id) do update set cost_micro_usd = excluded.cost_micro_usd
-       where usage_events.team_id = excluded.team_id
-       returning team_id`,
-      [otherTeam, row.rows[0]!.external_id],
+  it("the database keeps rule 1 even if the pre-check is bypassed (a concurrent import)", async () => {
+    // Simulate another team's import racing past the SELECT: the partial unique index refuses it.
+    const row = await db.query<{ external_id: string }>("select external_id from usage_events where provider = 'anthropic' and source = 'import' limit 1");
+    await expect(
+      db.query(
+        `insert into usage_events (team_id, provider, model, external_id, cost_micro_usd, occurred_at, source)
+         values ($1, 'anthropic', 'x', $2, 1, now(), 'import')
+         on conflict (team_id, provider, external_id) do update set cost_micro_usd = excluded.cost_micro_usd`,
+        [otherTeam, row.rows[0]!.external_id],
+      ),
+    ).rejects.toThrow(/usage_events_import_owner_key/);
+  });
+
+  it("a real race: the import that loses gets CrossTeamConflictError and leaves nothing", async () => {
+    const pricing = await loadPricing(path.join(fixtures, "pricing.test.json"));
+    const [base] = priceRecords(pricing, parseAnthropicUsage(await load("anthropic-usage-report.json"))).priced;
+    const record = { ...base!, externalId: `race-${newUserId()}` };
+
+    // A second connection imports the same record for the other team and has not committed yet,
+    // so the importer's pre-check cannot see it.
+    const rival = new pg.Client({ connectionString: connectionString() });
+    await rival.connect();
+    try {
+      await rival.query("begin");
+      await rival.query(
+        `insert into usage_events (team_id, provider, model, external_id, cost_micro_usd, occurred_at)
+         values ($1, 'anthropic', 'x', $2, 1, now())`,
+        [otherTeam, record.externalId],
+      );
+      const ours = upsertUsage(db, team, [record], principals, { pricing });
+      await new Promise((r) => setTimeout(r, 200)); // ours is now waiting on the rival's index entry
+      await rival.query("commit");
+      const err = await ours.catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(CrossTeamConflictError);
+      expect((err as CrossTeamConflictError).conflicts).toEqual([{ externalId: record.externalId, ownerTeamId: "(concurrent import)" }]);
+    } finally {
+      await rival.end();
+    }
+    const rows = await db.query<{ team_id: string }>("select team_id from usage_events where external_id = $1", [record.externalId]);
+    expect(rows.rows).toEqual([{ team_id: otherTeam }]);
+    await db.query("delete from usage_events where external_id = $1", [record.externalId]);
+  });
+
+  it("another team's user inserting this team's external_id learns nothing and blocks nothing", async () => {
+    const pricing = await loadPricing(path.join(fixtures, "pricing.test.json"));
+    const anthropic = priceRecords(pricing, parseAnthropicUsage(await load("anthropic-usage-report.json"))).priced;
+    const victimId = anthropic[0]!.externalId;
+
+    // The outsider is owner (so admin) of their own team and writes through the API.
+    // Before the fix this raised a unique violation, which told them the row existed.
+    const planted = await asUser(db, outsider, (tx) =>
+      tx.query<{ source: string }>(
+        `insert into usage_events (team_id, provider, model, external_id, cost_micro_usd, occurred_at, source)
+         values ($1, 'anthropic', 'claude-haiku-5-5', $2, 1, now(), 'import') returning source`,
+        [otherTeam, victimId],
+      ),
     );
-    expect(res.rowCount).toBe(0);
+    expect(planted.rows).toEqual([{ source: "api" }]); // the API cannot claim to be the importer
+
+    // Before the fix the victim's next import failed with CrossTeamConflictError.
+    const again = await upsertUsage(db, team, anthropic, principals, { pricing });
+    expect(again).toEqual({ inserted: 0, updated: anthropic.length, unmappedPrincipals: [] });
+
+    // The two rows stay separate, each in its own team.
+    const rows = await db.query<{ team_id: string; source: string }>(
+      "select team_id, source from usage_events where provider = 'anthropic' and external_id = $1 order by source",
+      [victimId],
+    );
+    expect(rows.rows).toEqual([
+      { team_id: otherTeam, source: "api" },
+      { team_id: team, source: "import" },
+    ]);
+    await db.query("delete from usage_events where team_id = $1 and source = 'api'", [otherTeam]); // later tests count rows
+  });
+
+  it("a signed-in user cannot turn their row into an imported one", async () => {
+    const res = await asUser(db, outsider, async (tx) => {
+      await tx.query(
+        `insert into usage_events (team_id, provider, model, external_id, cost_micro_usd, occurred_at)
+         values ($1, 'openai', 'gpt', 'api-flip-1', 1, now())`,
+        [otherTeam],
+      );
+      await tx.query("update usage_events set source = 'import' where external_id = 'api-flip-1'");
+      return tx.query<{ source: string }>("select source from usage_events where external_id = 'api-flip-1'");
+    });
+    expect(res.rows).toEqual([{ source: "api" }]);
+    await db.query("delete from usage_events where external_id = 'api-flip-1'");
   });
 
   it("refuses an unknown team before touching anything", async () => {

@@ -6,34 +6,13 @@ writing the cross-user security test on 12 November 2026. Each entry says
 what is wrong, how it shows up, and the intended fix. The scan's other
 findings were fixed at the time and are recorded in `docs/review-log.md`.
 
-## 1. Usage rows are unique per provider, not per team
+## 1. Fixed: usage rows were unique per provider, not per team
 
-**Severity:** medium. **Where:** `supabase/migrations/20261016000100_core_schema.sql`,
-`unique (provider, external_id)` on `usage_events`; `src/importers/index.ts`
-(`CrossTeamConflictError`).
-
-**Problem.** The row key is global across teams, so one team's rows can
-collide with another's:
-
-- *Existence probe.* Any signed-up user can create a team and insert into
-  `usage_events` for it through the API. Inserting another team's
-  `external_id` raises a unique violation, which tells them that row exists.
-  Row-level security still stops them reading it.
-- *Import blocking.* `external_id` is a hash of the bucket times, model and
-  grouping fields. For an export not grouped by API key it is predictable,
-  so pre-inserting it makes the victim team's next server-side import fail
-  with `CrossTeamConflictError`.
-- *Accidental collision (not reproduced).* Two teams on separate provider
-  organisations importing ungrouped exports for the same day and model get
-  the same `external_id`, because the provider organisation is not part of
-  the hash.
-
-**Fix.** New migration: make the key `unique (team_id, provider, external_id)`
-and change the upsert's `on conflict` target to match. The cross-team check
-in `upsertUsage` then becomes unnecessary and can go. Optionally add the
-provider organisation or workspace id to `stableId`. Tests: a team-B user
-inserting team A's `external_id` succeeds as a separate row and learns
-nothing; team A's import still succeeds afterwards.
+Fixed on 21 December 2026 by migration
+`20261016001100_usage_events_team_scoped_key.sql`, keeping the "one owning
+team per record" import rule; see `docs/review-log.md`. Not done, on
+purpose: adding the provider organisation to `stableId`, which would change
+every existing `external_id` and make the next import duplicate old rows.
 
 ## 2. Runtime dependency advisory: csv-parse
 

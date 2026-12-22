@@ -147,3 +147,24 @@ team still removes its memberships).
 Not changed: `teams_delete` still lets an admin delete the whole team, which
 removes the owner along with it. Whether that should be owner-only is a
 product decision, left open.
+
+## Team-scoped usage key (21 December 2026)
+
+Fixes todo.md item 1, from the independent code scan of 3 November 2026.
+Jonathan chose to keep import rule 1 ("one owning team per record") rather
+than drop the cross-team check as todo.md first proposed, since dropping it
+would let a shared organisation export be counted in two teams.
+
+| Finding | Change |
+| --- | --- |
+| `usage_events` was unique on `(provider, external_id)` across teams. Any signed-up user can create a team and insert usage rows as its admin; inserting another team's `external_id` raised a unique violation, which revealed the row existed. | Migration 001100 keys rows on `(team_id, provider, external_id)`. Another team's insert is now a separate row in its own team and reveals nothing. |
+| The planted row made the victim team's next import fail with `CrossTeamConflictError`. | New column `source` (`import` or `api`); a trigger forces `api` on any insert or update made as `authenticated` or `anon`, so the API cannot pose as the importer. The importer's cross-team check counts only `import` rows. |
+| Rule 1 was enforced by a pre-check plus `WHERE usage_events.team_id = excluded.team_id` on the upsert. | A partial unique index, `(provider, external_id) where source = 'import'`, enforces it in the database. An import that loses a race now gets `CrossTeamConflictError` from the index, mapped in `upsertUsage`. |
+
+Four DB tests: a planted row reveals and blocks nothing, the API cannot claim
+`source = 'import'`, the index refuses a second team's import, and a real
+two-connection race ends in `CrossTeamConflictError` with nothing left
+behind. Three fail on the old schema; the race test fails if the error
+mapping is removed. Existing rows default to `import`, as nothing recorded
+who wrote them. The provider organisation was not added to `stableId`: it
+would change every existing id, so the next import would duplicate history.

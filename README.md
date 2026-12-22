@@ -65,14 +65,17 @@ pnpm test:db
 
 Three rules keep the numbers trustworthy, and each has a test:
 
-1. **One owning team per record.** A provider usage line is identified by
-   `(provider, external_id)` and belongs to exactly one team. Re-importing it
-   for the same team updates in place. Importing it for a different team
-   raises `CrossTeamConflictError` and rolls back the whole batch, so a shared
-   organisation export cannot be counted twice or quietly re-homed. The
-   pre-check is backed by a row-level guard on the upsert itself
-   (`WHERE usage_events.team_id = excluded.team_id`), so a concurrent import
-   racing past the check still touches nothing.
+1. **One owning team per record.** An imported provider usage line is
+   identified by `(provider, external_id)` and belongs to exactly one team.
+   Re-importing it for the same team updates in place. Importing it for a
+   different team raises `CrossTeamConflictError` and rolls back the whole
+   batch, so a shared organisation export cannot be counted twice or quietly
+   re-homed. The database enforces it too (a partial unique index over
+   imported rows), so a concurrent import racing past the check is refused.
+   Only rows the importer wrote count: each row has a `source`, and a trigger
+   marks anything a signed-in user writes through the API as `api`. Rows are
+   keyed per team, so another team's API rows can neither reveal that a
+   record exists nor block its import.
 2. **Whole exports only, and they have to say so.** Both provider APIs
    paginate. Every page you pass must carry `has_more`; every non-final page
    must have `has_more: true` and a `next_page` cursor; the final page must
@@ -301,9 +304,10 @@ provider; this repository can supply the numbers it consults.
   `seat_cost_full_month` charges every seat active at any point in the month
   its full monthly price; `seat_cost_prorated` scales by active days. Pick
   whichever matches how your provider bills; neither replaces the invoice.
-- Imports are idempotent on `(provider, external_id)`, where the id is a hash
-  of the bucket and every group-by dimension. Re-running yesterday's export
-  updates rather than double-counts, and only for the team that owns it.
+- Imports are idempotent on `(team_id, provider, external_id)`, where the id
+  is a hash of the bucket and every group-by dimension. Re-running
+  yesterday's export updates rather than double-counts, and only for the team
+  that owns it.
 - Weeks are ISO (Monday start) in UTC, matching how both providers bucket.
 - The CLI is a server-side tool and runs as the connection's role
   (`service_role` on Supabase), which bypasses RLS. RLS protects the API that
