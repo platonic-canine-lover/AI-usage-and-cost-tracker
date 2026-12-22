@@ -308,3 +308,81 @@ describe("identity cannot be borrowed or left out", () => {
     ).rejects.toThrow(/permission denied|row-level security/);
   });
 });
+
+describe("only an owner can change an owner, and a team always keeps one", () => {
+  // A team of its own, so these changes cannot disturb the tests above.
+  const ollie = newUserId(); // owner
+  const adam = newUserId(); // admin
+  const mia = newUserId(); // member
+  let teamO: string;
+
+  beforeAll(async () => {
+    teamO = await createTeam(db, ollie, "Team O");
+    await asServiceRole(db, (tx) =>
+      tx.query("insert into team_members (team_id, user_id, role) values ($1, $2, 'admin'), ($1, $3, 'member')", [teamO, adam, mia]),
+    );
+  });
+
+  it("an admin's update and delete against the owner affect zero rows", async () => {
+    const res = await asUser(db, adam, async (tx) => ({
+      demoted: (await tx.query("update team_members set role = 'member' where team_id = $1 and user_id = $2", [teamO, ollie])).rowCount,
+      removed: (await tx.query("delete from team_members where team_id = $1 and user_id = $2", [teamO, ollie])).rowCount,
+    }));
+    expect(res).toEqual({ demoted: 0, removed: 0 });
+    expect(await roleOf(teamO, ollie)).toBe("owner");
+  });
+
+  it("an admin cannot make themselves or anyone else an owner", async () => {
+    await expect(
+      asUser(db, adam, (tx) => tx.query("update team_members set role = 'owner' where team_id = $1 and user_id = $2", [teamO, adam])),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      asUser(db, adam, (tx) => tx.query("insert into team_members (team_id, user_id, role) values ($1, $2, 'owner')", [teamO, carol])),
+    ).rejects.toThrow(/row-level security/);
+    expect(await roleOf(teamO, adam)).toBe("admin");
+    expect(await roleOf(teamO, carol)).toBeNull();
+  });
+
+  it("an admin still manages non-owner memberships", async () => {
+    const changed = await asUser(db, adam, (tx) =>
+      tx.query("update team_members set role = 'admin' where team_id = $1 and user_id = $2", [teamO, mia]),
+    );
+    expect(changed.rowCount).toBe(1);
+    await asUser(db, adam, (tx) => tx.query("update team_members set role = 'member' where team_id = $1 and user_id = $2", [teamO, mia]));
+    expect(await roleOf(teamO, mia)).toBe("member");
+  });
+
+  it("the last owner cannot leave, be removed or be demoted, by anyone", async () => {
+    await expect(asUser(db, ollie, (tx) => tx.query("delete from team_members where team_id = $1 and user_id = $2", [teamO, ollie]))).rejects.toThrow(
+      /must keep at least one owner/,
+    );
+    await expect(
+      asUser(db, ollie, (tx) => tx.query("update team_members set role = 'admin' where team_id = $1 and user_id = $2", [teamO, ollie])),
+    ).rejects.toThrow(/must keep at least one owner/);
+    await expect(
+      asServiceRole(db, (tx) => tx.query("delete from team_members where team_id = $1 and user_id = $2", [teamO, ollie])),
+    ).rejects.toThrow(/must keep at least one owner/);
+    expect(await roleOf(teamO, ollie)).toBe("owner");
+  });
+
+  it("an owner can hand over: promote an admin, who can then demote the old owner", async () => {
+    await asUser(db, ollie, (tx) => tx.query("update team_members set role = 'owner' where team_id = $1 and user_id = $2", [teamO, adam]));
+    const demoted = await asUser(db, adam, (tx) =>
+      tx.query("update team_members set role = 'admin' where team_id = $1 and user_id = $2", [teamO, ollie]),
+    );
+    expect(demoted.rowCount).toBe(1);
+    expect(await roleOf(teamO, adam)).toBe("owner");
+    expect(await roleOf(teamO, ollie)).toBe("admin");
+    // adam is now the last owner, so the same rule holds for him.
+    await expect(asUser(db, adam, (tx) => tx.query("delete from team_members where team_id = $1 and user_id = $2", [teamO, adam]))).rejects.toThrow(
+      /must keep at least one owner/,
+    );
+  });
+
+  it("deleting the team still removes every membership, the owner's included", async () => {
+    const deleted = await asUser(db, adam, (tx) => tx.query("delete from teams where id = $1", [teamO]));
+    expect(deleted.rowCount).toBe(1);
+    const left = await asServiceRole(db, (tx) => tx.query("select 1 from team_members where team_id = $1", [teamO]));
+    expect(left.rowCount).toBe(0);
+  });
+});

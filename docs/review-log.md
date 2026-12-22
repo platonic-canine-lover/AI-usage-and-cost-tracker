@@ -130,6 +130,24 @@ Typecheck, lint, 56 unit and 50 DB tests pass on a fresh database; the
 example pricing and alternatives files still load. `pnpm audit --prod` now
 lists only csv-parse (todo.md item 2).
 
+## Owner protection (21 December 2026)
+
+Fixes todo.md item 4, found while writing the cross-user security test.
+
+| Finding | Change |
+| --- | --- |
+| `is_team_admin` was true for owners and admins alike and the membership policies checked nothing else, so an admin could demote the owner, delete the owner's membership or make themselves owner. The owner role carried no protection that admin lacked. | Migration 001000 adds `is_team_owner`. The membership policies now let an admin insert, change or delete only non-owner rows, and never set the owner role; an owner can do all of it. |
+| The last owner could leave or be removed, leaving a team nobody owned. | A `before update or delete` trigger refuses any change that would leave a team with no owner, whoever makes it, service_role included. It locks the team row so two owners cannot demote each other at once. Deleting the team still cascades. |
+
+Six new cases in `test/db/rls.cross-user.test.ts`. Four fail without the
+migration (admin against the owner, admin promoting, last owner, hand-over);
+two check nothing else changed (an admin still manages members, deleting a
+team still removes its memberships).
+
+Not changed: `teams_delete` still lets an admin delete the whole team, which
+removes the owner along with it. Whether that should be owner-only is a
+product decision, left open.
+
 ## Team-scoped usage key (21 December 2026)
 
 Fixes todo.md item 1, from the independent code scan of 3 November 2026.
